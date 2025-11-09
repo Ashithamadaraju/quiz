@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ARV Quiz App</title>
+  <style>
+    :root{
+      --bg:#0f172a;--card:#111827;--muted:#94a3b8;--text:#e5e7eb;
+      --brand:#6366f1;--brand2:#22d3ee;--ok:#10b981;--bad:#ef4444;
+      --radius:16px;--shadow:0 10px 30px rgba(0,0,0,.35);
+    }
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;display:grid;place-items:center;
+      background:radial-gradient(1200px 800px at 20% 10%, rgba(99,102,241,.15), transparent),
+                 radial-gradient(1000px 700px at 80% 80%, rgba(34,211,238,.12), transparent),var(--bg);
+      color:var(--text);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,Inter,sans-serif}
+    .app{width:min(900px,92vw)}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,.02), rgba(255,255,255,.01));
+      border:1px solid rgba(148,163,184,.18);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px}
+    .title{font-size:clamp(22px,3vw,32px);font-weight:800;margin:4px 0 6px}
+    .sub{color:var(--muted);margin:0 0 18px}
+    .row{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+    .pill{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;
+      background:rgba(99,102,241,.12);border:1px solid rgba(99,102,241,.35);font-weight:600;cursor:pointer}
+    .progress{height:10px;background:rgba(148,163,184,.2);border-radius:999px;overflow:hidden}
+    .bar{height:100%;width:0;background:linear-gradient(90deg,var(--brand),var(--brand2));transition:width .3s ease}
+    .q{font-size:clamp(18px,2.3vw,22px);font-weight:700;margin:16px 0 12px}
+    .opts{display:grid;gap:12px}
+    .btn{width:100%;text-align:left;padding:14px 16px;border-radius:14px;background:rgba(255,255,255,.02);
+      border:1px solid rgba(148,163,184,.25);color:var(--text);font-weight:600;cursor:pointer}
+    .btn.correct{border-color:rgba(16,185,129,.5);background:rgba(16,185,129,.12)}
+    .btn.wrong{border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.12)}
+    .ghost{background:transparent;border:1px dashed rgba(148,163,184,.35)}
+    .muted{color:var(--muted)}
+    .badge{display:inline-flex;gap:8px;padding:6px 10px;border-radius:9999px;border:1px solid rgba(148,163,184,.28);background:rgba(255,255,255,.03);font-weight:700}
+    .hidden{display:none!important}
+    /* modal */
+    .modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.5)}
+    .panel{width:min(600px,92vw);background:var(--card);border:1px solid rgba(148,163,184,.25);border-radius:16px;padding:18px;box-shadow:var(--shadow)}
+    .field{display:flex;flex-direction:column;gap:6px}
+    .input,.select{width:100%;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(148,163,184,.35);color:var(--text)}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="card" style="margin-bottom:12px">
+      <div class="row" style="justify-content:space-between">
+        <div>
+          <div class="title">ARV Quiz App</div>
+          <p class="sub">AI-powered quiz with timer, progress, and review.</p>
+          <div class="row">
+            <span class="badge">Score: <span id="score">0</span></span>
+            <span class="badge">Q <span id="qIndex">0</span>/<span id="qTotal">0</span></span>
+          </div>
+        </div>
+        <div class="row">
+          <button id="btnReset" class="pill" title="Reset (R)">↺ Reset</button>
+          <button id="btnShuffle" class="pill" title="Shuffle (S)">🔀 Shuffle</button>
+          <button id="btnGenerate" class="pill" title="Generate with OpenAI">✨ Generate</button>
+        </div>
+      </div>
+      <div class="progress"><div id="bar" class="bar"></div></div>
+    </header>
+
+    <main id="screenQuiz" class="card">
+      <div class="muted">Category: <span id="category">—</span> · Difficulty: <span id="difficulty">—</span></div>
+      <div id="question" class="q">Click ✨ Generate to create questions.</div>
+      <div id="opts" class="opts"></div>
+      <div class="row" style="margin-top:12px">
+        <button id="btnPrev" class="btn ghost">← Previous</button>
+        <button id="btnNext" class="btn">Next →</button>
+      </div>
+    </main>
+
+    <section id="screenReview" class="card hidden">
+      <h2 class="title">Review</h2>
+      <div id="reviewList"></div>
+      <div class="row" style="margin-top:12px">
+        <button id="btnBackToQuiz" class="pill">Back to Quiz</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Generate Modal -->
+  <div id="modal" class="modal" role="dialog" aria-modal="true">
+    <div class="panel">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <div class="title" style="font-size:20px">Generate with OpenAI</div>
+        <button id="closeModal" class="pill">✖</button>
+      </div>
+      <p class="sub">Your key is on the server. Just enter topic/difficulty/count.</p>
+      <div class="row" style="gap:12px; margin:8px 0">
+        <div class="field" style="flex:2">
+          <label>Topic</label>
+          <input id="topicInput" class="input" placeholder="e.g., JavaScript, World History, Anatomy" />
+        </div>
+        <div class="field" style="max-width:180px">
+          <label>Difficulty</label>
+          <select id="difficultyInput" class="select">
+            <option>Easy</option>
+            <option selected>Medium</option>
+            <option>Hard</option>
+          </select>
+        </div>
+        <div class="field" style="max-width:120px">
+          <label>Count</label>
+          <input id="countInput" class="input" type="number" min="1" max="25" value="5" />
+        </div>
+      </div>
+      <div class="row" style="justify-content:flex-end; gap:10px">
+        <button id="btnDoGenerate" class="pill">Generate</button>
+      </div>
+    </div>
+  </div>
+
+  <template id="reviewItem">
+    <div class="card" style="margin-bottom:10px">
+      <div class="q rev-q"></div>
+      <div class="muted">Your answer: <span class="rev-your"></span></div>
+      <div class="muted">Correct: <span class="rev-correct"></span></div>
+      <div class="muted">Why: <span class="rev-exp"></span></div>
+    </div>
+  </template>
+
+  <script>
+    // ---------- State ----------
+    let QUESTIONS = [];
+    let state = { idx: 0, score: 0, answers: [], locked: false, timerId: null, timePerQuestion: 20, timeLeft: 20 };
+
+    // ---------- DOM ----------
+    const elQ = document.getElementById('question');
+    const elOpts = document.getElementById('opts');
+    const elScore = document.getElementById('score');
+    const elQIndex = document.getElementById('qIndex');
+    const elQTotal = document.getElementById('qTotal');
+    const elBar = document.getElementById('bar');
+    const elCat = document.getElementById('category');
+    const elDiff = document.getElementById('difficulty');
+    const btnNext = document.getElementById('btnNext');
+    const btnPrev = document.getElementById('btnPrev');
+    const btnReset = document.getElementById('btnReset');
+    const btnShuffle = document.getElementById('btnShuffle');
+    const btnBackToQuiz = document.getElementById('btnBackToQuiz');
+    const screenQuiz = document.getElementById('screenQuiz');
+    const screenReview = document.getElementById('screenReview');
+    const reviewList = document.getElementById('reviewList');
+
+    // modal
+    const btnGenerate = document.getElementById('btnGenerate');
+    const modal = document.getElementById('modal');
+    const closeModalBtn = document.getElementById('closeModal');
+    const btnDoGenerate = document.getElementById('btnDoGenerate');
+    const topicInput = document.getElementById('topicInput');
+    const difficultyInput = document.getElementById('difficultyInput');
+    const countInput = document.getElementById('countInput');
+
+    // ---------- Utils ----------
+    const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+    const shuffle = (arr) => { for (let i = arr.length-1; i>0; i--) { const j = Math.floor(Math.random()*(i+1)); [arr[i],arr[j]]=[arr[j],arr[i]]; } return arr; };
+
+    function startTimer(){
+      clearInterval(state.timerId);
+      state.timeLeft = state.timePerQuestion;
+      state.timerId = setInterval(()=>{
+        state.timeLeft -= 1;
+        if(state.timeLeft <= 0){ clearInterval(state.timerId); lockQuestion(); autoNext(); }
+      },1000);
+    }
+
+    function lockQuestion(){ state.locked = true; document.querySelectorAll('.btn.opt').forEach(b=>b.disabled=true); }
+    function unlockQuestion(){ state.locked = false; document.querySelectorAll('.btn.opt').forEach(b=>b.disabled=false); }
+
+    function render(){
+      if(!QUESTIONS.length){ elQ.textContent = 'Click ✨ Generate to create questions.'; elOpts.innerHTML=''; elQIndex.textContent=0; elQTotal.textContent=0; elBar.style.width='0%'; return; }
+      const q = QUESTIONS[state.idx];
+      elQ.textContent = q.question;
+      elCat.textContent = q.category || '—';
+      elDiff.textContent = q.difficulty || '—';
+      elQIndex.textContent = state.idx + 1;
+      elQTotal.textContent = QUESTIONS.length;
+      elBar.style.width = `${(state.idx / Math.max(1, QUESTIONS.length)) * 100}%`;
+
+      elOpts.innerHTML = '';
+      q.options.forEach((opt,i)=>{
+        const b = document.createElement('button');
+        b.className = 'btn opt';
+        b.textContent = opt;
+        b.onclick = ()=>{
+          if(state.locked) return;
+          state.answers[state.idx] = i;
+          if(i === q.answerIndex) state.score++;
+          elScore.textContent = state.score;
+          document.querySelectorAll('.btn.opt').forEach((btnEl, idx)=>{
+            if(idx === q.answerIndex) btnEl.classList.add('correct');
+            if(idx === i && idx !== q.answerIndex) btnEl.classList.add('wrong');
+            btnEl.disabled = true;
+          });
+          lockQuestion();
+        };
+        elOpts.appendChild(b);
+      });
+
+      unlockQuestion();
+      startTimer();
+    }
+
+    function autoNext(){ setTimeout(()=>{ if(state.idx < QUESTIONS.length-1){ state.idx++; render(); } else { showReview(); } }, 800); }
+
+    function showReview(){
+      screenQuiz.classList.add('hidden');
+      screenReview.classList.remove('hidden');
+      reviewList.innerHTML = '';
+      const tpl = document.getElementById('reviewItem');
+      QUESTIONS.forEach((q, i)=>{
+        const node = tpl.content.cloneNode(true);
+        node.querySelector('.rev-q').textContent = q.question;
+        node.querySelector('.rev-your').textContent = state.answers[i] == null ? '—' : q.options[state.answers[i]];
+        node.querySelector('.rev-correct').textContent = q.options[q.answerIndex];
+        node.querySelector('.rev-exp').textContent = q.explanation || '—';
+        reviewList.appendChild(node);
+      });
+      elBar.style.width = '100%';
+    }
+
+    // ---------- Generate via backend ----------
+    async function generateViaServer({ topic, difficulty, count }){
+      const resp = await fetch('/api/generate-questions', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ topic, difficulty, count })
+      });
+      if(!resp.ok) throw new Error(await resp.text());
+      const data = await resp.json();
+      const questions = Array.isArray(data?.questions) ? data.questions : [];
+      const mapped = questions.map((q,i)=>({
+        id: Number(q.id ?? i+1),
+        category: String(q.category ?? topic ?? 'General'),
+        difficulty: String(q.difficulty ?? difficulty ?? 'Medium'),
+        question: String(q.question),
+        options: Array.isArray(q.options) ? q.options.slice(0,4).map(String) : [],
+        answerIndex: Number(q.answerIndex ?? 0),
+        explanation: String(q.explanation ?? '')
+      })).filter(x => x.question && x.options.length===4 && x.answerIndex>=0 && x.answerIndex<4);
+      if(!mapped.length) throw new Error('No valid questions returned.');
+      return mapped;
+    }
+
+    // ---------- Events ----------
+    btnGenerate.onclick = ()=>{ modal.style.display='flex'; };
+    closeModalBtn.onclick = ()=>{ modal.style.display='none'; };
+    modal.addEventListener('click', (e)=>{ if(e.target === modal) modal.style.display='none'; });
+
+    btnDoGenerate.onclick = async ()=>{
+      const topic = topicInput.value.trim() || 'General Knowledge';
+      const difficulty = difficultyInput.value.trim() || 'Medium';
+      const count = clamp(parseInt(countInput.value||'5',10), 1, 25);
+
+      btnDoGenerate.disabled = true; btnDoGenerate.textContent = 'Generating…';
+      try{
+        const newQs = await generateViaServer({ topic, difficulty, count });
+        QUESTIONS = newQs;
+        state = { idx: 0, score: 0, answers: Array(newQs.length).fill(null), locked: false, timerId: null, timePerQuestion: 20, timeLeft: 20 };
+        screenReview.classList.add('hidden'); screenQuiz.classList.remove('hidden');
+        render();
+        modal.style.display='none';
+      }catch(err){
+        alert(err.message || 'Failed to generate questions.');
+      }finally{
+        btnDoGenerate.disabled = false; btnDoGenerate.textContent = 'Generate';
+      }
+    };
+
+    btnNext.onclick = ()=>{ if(state.idx < QUESTIONS.length-1){ state.idx++; render(); } else { showReview(); } };
+    btnPrev.onclick = ()=>{ if(state.idx > 0){ state.idx--; render(); } };
+
+    btnBackToQuiz?.addEventListener('click', ()=>{ screenReview.classList.add('hidden'); screenQuiz.classList.remove('hidden'); render(); });
+
+    btnReset.onclick = ()=>{
+      if(!QUESTIONS.length) return;
+      if(confirm('Reset current quiz progress?')){
+        state = { idx: 0, score: 0, answers: Array(QUESTIONS.length).fill(null), locked: false, timerId: null, timePerQuestion: 20, timeLeft: 20 };
+        render();
+      }
+    };
+
+    btnShuffle.onclick = ()=>{
+      if(!QUESTIONS.length) return;
+      QUESTIONS = shuffle([...QUESTIONS]);
+      state = { idx: 0, score: 0, answers: Array(QUESTIONS.length).fill(null), locked: false, timerId: null, timePerQuestion: 20, timeLeft: 20 };
+      render();
+    };
+
+    // boot
+    render();
+  </script>
+</body>
+</html>
